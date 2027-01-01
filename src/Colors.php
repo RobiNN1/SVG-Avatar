@@ -8,22 +8,33 @@ declare(strict_types=1);
 
 namespace RobiNN\SVGAvatar;
 
+use InvalidArgumentException;
+
 class Colors {
     /**
-     * Get random color from a defined array.
+     * Get a color from a defined array, the same string always gets the same color.
      *
-     * @param array<int, string> $colors
+     * @param array<array-key, string> $colors
      */
     public static function getRandomColor(string $string, array $colors): string {
-        $number = array_sum(array_map('ord', str_split($string)));
+        if ($colors === []) {
+            throw new InvalidArgumentException('At least one color is required.');
+        }
 
-        return $colors[$number % count($colors)];
+        $number = array_sum(array_map(ord(...), str_split($string)));
+
+        return array_values($colors)[$number % count($colors)];
     }
 
     /**
      * Generate a unique color based on string.
+     *
+     * @param int $uniqueness 1-10, values outside the range are adjusted.
+     * @param int $brightness 0-100, values outside the range are adjusted.
      */
     public static function stringToColor(string $string, int $uniqueness, int $brightness): string {
+        $uniqueness = max(1, min(10, $uniqueness));
+        $brightness = max(0, min(100, $brightness));
         $hash = sha1($string);
         $colors = [];
 
@@ -47,7 +58,6 @@ class Colors {
      * Get readable text color (black/white) based on a background.
      */
     public static function getReadableColor(string $hex): string {
-        $hex = ltrim($hex, '#');
         [$red, $green, $blue] = self::getRgbFromHex($hex);
 
         $is_light = (
@@ -62,18 +72,24 @@ class Colors {
     /**
      * Get RGB from HEX.
      *
-     * @return array<string>
+     * @param string $hex 3, 4, 6 or 8 digits with or without #, the alpha channel is ignored.
+     *
+     * @return array{string, string, string}
      */
     public static function getRgbFromHex(string $hex): array {
-        if (strlen($hex) === 3) {
+        if (preg_match('/^#?(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/iD', $hex) !== 1) {
+            throw new InvalidArgumentException(sprintf('"%s" is not a valid HEX color.', $hex));
+        }
+
+        $hex = ltrim($hex, '#');
+
+        if (strlen($hex) <= 4) {
             [$red, $green, $blue] = str_split($hex);
 
-            $red .= $red;
-            $green .= $green;
-            $blue .= $blue;
-        } else {
-            [$red, $green, $blue] = str_split($hex, 2);
+            return [$red.$red, $green.$green, $blue.$blue];
         }
+
+        [$red, $green, $blue] = str_split($hex, 2);
 
         return [$red, $green, $blue];
     }

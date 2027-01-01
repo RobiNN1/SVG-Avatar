@@ -11,12 +11,12 @@ namespace RobiNN\SVGAvatar;
 use Stringable;
 
 class SVGAvatar implements Stringable {
-    final public const VERSION = '1.2.2';
+    final public const string VERSION = '1.3.0';
 
-    private string $name = ' ';
+    private string $name = '';
 
     /**
-     * @var array<int, string>
+     * @var array<array-key, string>
      */
     private array $backgrounds = [];
 
@@ -37,25 +37,25 @@ class SVGAvatar implements Stringable {
     private bool $base64 = false;
 
     /**
-     * Set name.
+     * Set name, without it the user icon is displayed.
      */
     public function name(string $name): self {
-        $this->name = $name;
+        $this->name = trim((string) preg_replace('/\s+/u', ' ', mb_scrub($name, 'UTF-8')));
 
         return $this;
     }
 
     /**
-     * Set avatar size.
+     * Set avatar size, at least 1px.
      */
     public function size(int $pixels): self {
-        $this->size = $pixels;
+        $this->size = max(1, $pixels);
 
         return $this;
     }
 
     /**
-     * Display as a circle.
+     * Display as a circle, ignored if the border radius is set.
      */
     public function circle(): self {
         $this->circle = true;
@@ -67,7 +67,7 @@ class SVGAvatar implements Stringable {
      * Set border radius.
      */
     public function radius(int $size): self {
-        $this->radius = $size;
+        $this->radius = max(0, $size);
 
         return $this;
     }
@@ -84,7 +84,8 @@ class SVGAvatar implements Stringable {
     /**
      * Set colors.
      *
-     * @param array<int, string> $backgrounds
+     * @param array<array-key, string> $backgrounds HEX colors, other formats can be used only with a custom text color.
+     * @param string                   $text_color  Any CSS color, or `auto` for a readable black/white.
      */
     public function setColors(array $backgrounds, string $text_color = 'auto'): self {
         $this->backgrounds = $backgrounds;
@@ -105,7 +106,7 @@ class SVGAvatar implements Stringable {
     /**
      * Set color brightness.
      *
-     * @param int $brightness 0-100
+     * @param int $brightness 0-100, values outside the range are adjusted.
      */
     public function brightness(int $brightness): self {
         $this->brightness = $brightness;
@@ -116,7 +117,7 @@ class SVGAvatar implements Stringable {
     /**
      * Set color uniqueness.
      *
-     * @param int $uniqueness 1-10
+     * @param int $uniqueness 1-10, values outside the range are adjusted.
      */
     public function uniqueness(int $uniqueness): self {
         $this->uniqueness = $uniqueness;
@@ -125,38 +126,45 @@ class SVGAvatar implements Stringable {
     }
 
     /**
-     * Create initials.
+     * Create initials from the first and the last word.
      */
     private function initials(string $name): string {
         $words = explode(' ', $name);
+        $initials = $this->firstCharacter($words[0]);
 
-        if (count($words) >= 2) {
-            $first = mb_substr($words[0], 0, 1, 'UTF-8');
-            $last = mb_substr(end($words), 0, 1, 'UTF-8');
-
-            return mb_strtoupper($first.$last, 'UTF-8');
+        if (count($words) > 1) {
+            $initials .= $this->firstCharacter(array_last($words));
         }
 
-        $first_char = mb_substr($name, 0, 1, 'UTF-8');
+        return mb_convert_case($initials, MB_CASE_UPPER_SIMPLE, 'UTF-8');
+    }
 
-        return mb_strtoupper($first_char, 'UTF-8');
+    /**
+     * Get the whole first character, including combining marks and multipart emojis.
+     */
+    private function firstCharacter(string $word): string {
+        return preg_match('/^\X/u', $word, $match) === 1 ? $match[0] : '';
     }
 
     /**
      * Generate avatar.
      */
     private function generate(): string {
+        $seed = $this->name !== '' ? $this->name : ' ';
+
         if ($this->backgrounds !== []) {
-            $background = Colors::getRandomColor($this->name, $this->backgrounds);
-            $text_color = $this->text_color === 'auto' ? Colors::getReadableColor($background) : $this->text_color;
+            $background = Colors::getRandomColor($seed, $this->backgrounds);
         } else {
-            $background = Colors::stringToColor($this->name, $this->uniqueness, $this->brightness);
-            $text_color = Colors::getReadableColor($background);
+            $background = Colors::stringToColor($seed, $this->uniqueness, $this->brightness);
         }
 
-        $name = $this->name !== '' ? $this->initials($this->name) : '';
+        $text_color = $this->text_color === 'auto' ? Colors::getReadableColor($background) : $this->text_color;
 
-        return $this->svg($name, $background, $text_color);
+        return $this->svg($this->escape($this->initials($this->name)), $this->escape($background), $this->escape($text_color));
+    }
+
+    private function escape(string $value): string {
+        return htmlspecialchars($value, ENT_QUOTES | ENT_XML1 | ENT_DISALLOWED, 'UTF-8');
     }
 
     /**
@@ -164,7 +172,7 @@ class SVGAvatar implements Stringable {
      */
     private function svg(string $text, string $background, string $text_color): string {
         $size = $this->size;
-        $class = $this->class !== '' ? ' class="'.$this->class.'"' : '';
+        $class = $this->class !== '' ? ' class="'.$this->escape($this->class).'"' : '';
 
         $svg = '<svg xmlns="http://www.w3.org/2000/svg" width="'.$size.'" height="'.$size.'" viewBox="0 0 '.$size.' '.$size.'"'.$class.'>';
 
@@ -180,14 +188,14 @@ class SVGAvatar implements Stringable {
         $style = 'style="line-height:1" alignment-baseline="middle" text-anchor="middle" dominant-baseline="central"';
 
         if ($text !== '') {
-            $svg .= '<text font-size="'.round($half).'" fill="'.$text_color.'" x="50%" y="50%" dy=".1em" '.$style.'>'.$text.'</text>';
+            $font = $this->base64 ? 'font-family="sans-serif" ' : ''; // Images do not inherit the font from the page.
+            $svg .= '<text '.$font.'font-size="'.round($half).'" fill="'.$text_color.'" x="50%" y="50%" dy=".1em" '.$style.'>'.$text.'</text>';
         } else {
-            $svg .= '<foreignObject x="'.($half / 2).'" y="'.($half / 2).'" width="'.$half.'" height="'.$half.'">'.
-                '<svg width="100%" height="100%" viewBox="0 0 48 48">'.
+            $svg .= '<svg x="'.($half / 2).'" y="'.($half / 2).'" width="'.$half.'" height="'.$half.'" viewBox="0 0 48 48">'.
                 '<path fill="'.$text_color.'" d="M44.9 48h-5.8c0-8.4-6.8-15.1-15.1-15.1S8.9 39.8 8.9 48H3.1c0-8 4.4-14.9 11-18.5-4-3-6.6-7.8-'.
                 '6.6-13.1C7.5 7.4 15 0 24 0s16.5 7.4 16.5 16.5c0 5.4-2.6 10-6.6 13.1 6.6 3.5 11 10.4 11 18.4zM23.8 5.6c-5.8 0-10.6 4.8-10.6 10.6S18 '.
                 '26.9 23.8 26.9s10.6-4.8 10.6-10.6S29.6 5.6 23.8 5.6z"/>'.
-                '</svg></foreignObject>';
+                '</svg>';
         }
 
         return $svg.'</svg>';
